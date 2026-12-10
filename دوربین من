@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nexus Link Surveillance v1.1</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+:root{--neon:#00f0ff;--neon2:#ff00ff;--bg:#05060a;--glass:rgba(255,255,255,.06);--txt:#d5f6ff}
+*{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI',system-ui,sans-serif}
+body{background:radial-gradient(1200px 800px at 80% -10%,rgba(0,240,255,.12),transparent),var(--bg);color:var(--txt);min-height:100vh;overflow-x:hidden}
+.hud{position:fixed;top:0;left:0;right:0;padding:10px 18px;display:flex;justify-content:space-between;align-items:center;background:rgba(5,6,10,.7);backdrop-filter:blur(8px);border-bottom:1px solid rgba(0,240,255,.2);z-index:50}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:2px}
+.logo b{color:var(--neon);text-shadow:0 0 12px var(--neon)}
+.hud-right{display:flex;gap:14px;align-items:center}
+.stat{font-size:11px;color:#9bd;padding:5px 10px;border:1px solid rgba(0,240,255,.25);border-radius:20px;background:var(--glass)}
+.stat .v{color:var(--neon);font-weight:700}
+.wrap{max-width:1000px;margin:0 auto;padding:90px 16px 30px}
+.card{background:var(--glass);border:1px solid rgba(0,240,255,.18);border-radius:16px;backdrop-filter:blur(10px);padding:20px;margin-bottom:18px;box-shadow:0 0 30px rgba(0,240,255,.06)}
+h2{color:var(--neon);font-size:14px;letter-spacing:2px;margin-bottom:14px;display:flex;align-items:center;gap:8px}
+h2::before{content:"▮";text-shadow:0 0 10px var(--neon)}
+input{width:100%;padding:13px;background:rgba(0,0,0,.4);border:1px solid rgba(0,240,255,.3);border-radius:10px;color:var(--txt);font-size:15px;margin:6px 0;outline:none}
+input:focus{border-color:var(--neon);box-shadow:0 0 14px rgba(0,240,255,.25)}
+button{padding:12px 20px;border:none;border-radius:10px;font-weight:700;letter-spacing:1px;cursor:pointer;font-size:14px;transition:.2s;background:rgba(0,240,255,.12);color:var(--neon);border:1px solid rgba(0,240,255,.4)}
+button:hover{background:rgba(0,240,255,.25);box-shadow:0 0 18px rgba(0,240,255,.3)}
+button.primary{background:linear-gradient(90deg,var(--neon),var(--neon2));color:#000;border:none;width:100%;margin-top:6px}
+button.primary:hover{filter:brightness(1.15)}
+.row{display:flex;gap:12px}
+.row>*{flex:1}
+.mode-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.mode-card{border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:18px;cursor:pointer;background:var(--glass);transition:.2s;text-align:center}
+.mode-card.active{border-color:var(--neon);box-shadow:0 0 18px rgba(0,240,255,.3)}
+.mode-card .ic{font-size:26px;margin-bottom:6px}
+.mode-card small{color:#8ab;display:block;margin-top:6px}
+.video-area{position:relative;width:100%;background:#000;border-radius:12px;overflow:hidden;border:1px solid rgba(0,240,255,.2);aspect-ratio:16/9}
+video{width:100%;height:100%;object-fit:cover;background:#000}
+#localSmall{position:absolute;width:30%;bottom:10px;right:10px;border:1px solid rgba(0,240,255,.4);border-radius:8px;z-index:5}
+.ping{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.ping button{flex:1;min-width:130px;padding:10px;font-size:13px}
+.status-line{margin-top:10px;font-size:13px;color:#8ab}
+.status-line.good{color:#6f6}
+.status-line.bad{color:#f66}
+.banner{border:1px solid var(--neon2);color:var(--neon2);padding:8px;border-radius:8px;font-size:12px;margin-bottom:12px;text-align:center}
+#log{max-height:130px;overflow-y:auto;font-size:11px;color:#7ba;font-family:monospace}
+#log div{border-bottom:1px solid rgba(255,255,255,.05);padding:2px 0}
+.controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.controls button{flex:1;min-width:110px;padding:10px}
+.hidden{display:none}
+</style>
+</head>
+<body>
+
+<div class="hud">
+  <div class="logo"><span style="color:var(--neon2)">◈</span> NEXUS<b>LINK</b><span style="font-size:10px;color:#8ab">SURVEILLANCE v1.1</span></div>
+  <div class="hud-right">
+    <div class="stat">🔋 <span class="v" id="batteryLevel">--%</span></div>
+    <div class="stat">📡 <span class="v" id="netState">--</span></div>
+  </div>
+</div>
+
+<div class="wrap">
+
+  <div class="banner hidden" id="activeBanner">◉ LIVE — Connected to remote host</div>
+
+  <!-- MODE SELECT -->
+  <div class="card">
+    <h2>OPERATION MODE</h2>
+    <div class="mode-grid">
+      <div class="mode-card active" id="modeHost" onclick="setMode('host')">
+        <div class="ic">🛡️</div>HOST <small>Create your own link ID</small>
+      </div>
+      <div class="mode-card" id="modeGuest" onclick="setMode('guest')">
+        <div class="ic">👁️</div>GUEST <small>Watch a Host's stream</small>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONNECTION -->
+  <div class="card" id="connCard">
+    <h2>P2P LINK <span id="connStatus" style="color:#f66;font-size:11px">DISCONNECTED</span></h2>
+
+    <div id="hostBlock">
+      <label style="font-size:11px;color:#8ab">Your custom Link ID:</label>
+      <input id="hostId" placeholder="e.g. nexus-host-77" oninput="toId(this)">
+      <button class="primary" onclick="hostStart()">◉ START HOST</button>
+    </div>
+
+    <div id="guestBlock" class="hidden">
+      <div class="row">
+        <input id="guestHostId" placeholder="Enter Host Link ID" oninput="toId(this)">
+        <button class="primary" onclick="guestStart()">CONNECT</button>
+      </div>
+    </div>
+    <div id="callStatus" class="status-line"></div>
+  </div>
+
+  <!-- STREAMS -->
+  <div class="card" id="streamCard" style="display:none">
+    <h2>LIVE FEED</h2>
+    <div class="video-area">
+      <video id="remoteVid" autoplay playsinline></video>
+      <video id="localSmall" autoplay playsinline muted></video>
+    </div>
+    <div class="controls">
+      <button id="btnMic" onclick="toggleMic()">🎤 Mic: ON</button>
+      <button id="btnCam" onclick="toggleCam()">🎥 Cam: ON</button>
+      <button id="btnFlash" onclick="toggleFlash()">🔦 Flash</button>
+      <button onclick="hangup()">⏹ Disconnect</button>
+    </div>
+  </div>
+
+  <!-- NETWORK / DIAG -->
+  <div class="card">
+    <h2>ICE / RELAY DIAGNOSTICS</h2>
+    <div class="ping">
+      <button onclick="testPing()">📡 Test P2P Ping</button>
+      <button onclick="systemDiag()">⚙ System Diag</button>
+      <button onclick="optimizeStreams()">⚡ Optimize FPS/Bitrate</button>
+    </div>
+    <div id="diagOut" class="status-line"></div>
+    <div id="log" class="hidden"></div>
+  </div>
+
+  <div style="text-align:center;color:#446;font-size:11px;margin-top:8px">
+    PeerJS P2P • Akamai/Cloudflare STUN • Public TURN ready • Lightweight 24-30 FPS engine
+  </div>
+</div>
+
+<script>
+/* ============ STATE ============ */
+let peer=null, conn=null, call=null, localStream=null, mode='host', myId=null;
+let micOn=true, camOn=true, flashOn=false, flashTrack=null, ts=0;
+const logDiv=null;
+
+/* ============ ICE CONFIG (Akamai + Cloudflare STUN, Public TURN ready) ============ */
+const ICE = {
+  iceServers: [
+    { urls: 'stun:stun.cloudflare.com:3478' },
+    { urls: 'stun:stun.akamai.com:3478' },
+    /* ---- Public TURN ready (replace placeholder below for production) ---- */
+    { urls: 'turn:openrelay.metered.ca:80',
+      username: 'openrelayproject',
+      credential: 'openrelayproject' }
+  ],
+  iceCandidatePoolSize: 8,
+  sdpSemantics: 'unified-plan'
+};
+
+/* ============ HELPERS ============ */
+function $id(x){return document.getElementById(x)}
+function toId(el){el.value=el.value.toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,40);}
+function logMsg(m){}
+function setStatus(txt,ok){let s=$id('callStatus');s.textContent=txt;s.className='status-line '+(ok?'good':'bad');}
+
+/* ============ MEDIA ============ */
+async function getMedia(){
+  if(localStream) return localStream;
+  localStream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:360},frameRate:{ideal:24,max:30}},audio:{echoCancellation:true,noiseSuppression:true}});
+  $id('localSmall').srcObject=localStream;
+  optimizeStreams();
+  return localStream;
+}
+
+async function optimizeStreams(){
+  if(localStream){
+    for(const t of localStream.getVideoTracks())try{await t.applyConstraints({frameRate:{ideal:24,max:30},width:{ideal:640,max:1280},height:{ideal:360,max:720}})}catch(e){}
+  }
+  /* Cap each outgoing video sender to a moderate 700 kbps. */
+  if(peer&&peer.connections)for(const list of Object.values(peer.connections))for(const c of list)if(c.peerConnection)for(const sender of c.peerConnection.getSenders())if(sender.track&&sender.track.kind==='video')try{const p=sender.getParameters();p.encodings=p.encodings||[{}];p.encodings[0].maxBitrate=700000;await sender.setParameters(p)}catch(e){}
+  if(call&&call.peerConnection)for(const sender of call.peerConnection.getSenders())if(sender.track&&sender.track.kind==='video')try{const p=sender.getParameters();p.encodings=p.encodings||[{}];p.encodings[0].maxBitrate=700000;await sender.setParameters(p)}catch(e){}
+}
+function toggleMic(){if(!localStream)return;const t=localStream.getAudioTracks()[0];micOn=!micOn;t.enabled=micOn;$id('btnMic').textContent=(micOn?'🎤 Mic: ON':'🎤 Mic: OFF')}
+function toggleCam(){if(!localStream)return;const t=localStream.getVideoTracks()[0];camOn=!camOn;t.enabled=camOn;$id('btnCam').textContent=(camOn?'🎥 Cam: ON':'🎥 Cam: OFF')}
+async function toggleFlash(){
+  if(!localStream)return;
+  const t=localStream.getVideoTracks()[0];
+  try{
+    if(!flashTrack||flashTrack!==t){
+      const c=await new ImageCapture(t).getPhotoCapabilities();
+      if(c.torch) flashTrack=t;
+    }
+    flashOn=!flashOn; t.applyConstraints({advanced:[{torch:flashOn}]});
+    $id('btnFlash').textContent=flashOn?'🔦 Flash: ON':'🔦 Flash: OFF';
+  }catch(e){alert('Flash not supported on this device')}
+}
+
+/* ============ HOST ============ */
+async function hostStart(){
+  if(!$id('hostId').value){alert('Enter a Link ID');return}
+  $id('connCard').style.display='none';
+  try{
+    await getMedia();
+    peer=new Peer(myId=$id('hostId').value,{config:ICE});
+    peer.on('error',e=>setStatus('ERR: '+e.type,false));
+    peer.on('open',()=>{
+      setStatus('⬤ LIVE — Link ID: '+myId,true);
+      $id('streamCard').style.display='block';
+      $id('activeBanner').classList.remove('hidden');
+      connectStatus(true); localPreview();
+    });
+    peer.on('connection',c=>{conn=c;conn.on('data',d=>{if(d&&d.cmd==='ping'){ts=Date.now();conn.send({cmd:'ping',t:ts})}if(d&&d.cmd==='pong'){setStatus('P2P Latency: '+(Date.now()-d.t)+' ms',true)}});setStatus('Guest linked ✔',true)});
+    peer.on('call',c=>{
+      call=c;
+      call.answer(localStream);
+      call.on('stream',rm=>{$id('remoteVid').srcObject=rm});
+      setStatus('Guest connected — streaming',true);
+    });
+  }catch(e){setStatus('Media error: '+e.message,false)}
+}
+function connectStatus(ok){$id('connStatus').textContent=ok?'CONNECTED':'DISCONNECTED';$id('connStatus').style.color=ok?'#6f6':'#f66'}
+function localPreview(){} // local shown via small window automatically
+
+/* ============ GUEST ============ */
+async function guestStart(){
+  const hid=$id('guestHostId').value; if(!hid){alert('Enter Host Link ID');return}
+  try{
+    await getMedia();
+    peer=new Peer(null,{config:ICE});
+    peer.on('error',e=>setStatus('ERR: '+e.type,false));
+    peer.on('open',()=>{
+      conn=peer.connect(hid,{reliable:true});
+      conn.on('open',()=>{setStatus('Linked to Host ✔',true);connectStatus(true)});
+      conn.on('data',d=>{if(d&&d.cmd==='ping'){conn.send({cmd:'pong',t:d.t})}});
+      call=peer.call(hid,localStream);
+      call.on('stream',rm=>{
+        $id('remoteVid').srcObject=rm;
+        $id('streamCard').style.display='block';
+        $id('activeBanner').classList.remove('hidden');
+        setStatus('Receiving live feed ✔',true);
+      });
+    });
+  }catch(e){setStatus('Media error: '+e.message,false)}
+}
+function hangup(){
+  if(call)call.close();
+  if(conn)conn.close();
+  if(peer)peer.destroy();
+  call=conn=peer=null;
+  $id('remoteVid').srcObject=null; $id('connStatus').textContent='DISCONNECTED'; $id('connStatus').style.color='#f66';
+  $id('streamCard').style.display='none'; $id('activeBanner').classList.add('hidden');
+}
+function testPing(){if(conn&&conn.open){conn.send({cmd:'ping',t:Date.now()});setStatus('Ping sent...',true)}else setStatus('No live P2P connection',false)}
+function systemDiag(){
+  const net=navigator.onLine?'Online':'Offline';
+  const b=navigator.connection?.['effectiveType']||'n/a';
+  let out=`Network: ${net} • Connection: ${b}`;
+  if(peer&&peer.connections){const k=Object.keys(peer.connections).length;out+=` • Peers: ${k}`}
+  $id('diagOut').textContent=out;
+}
+
+/* ============ HARDWARE UI: BATTERY + NETWORK ============ */
+if(navigator.getBattery){
+  navigator.getBattery().then(b=>{
+    const upd=()=>$id('batteryLevel').textContent=Math.round(b.level*100)+'%';
+    upd(); b.addEventListener('levelchange',upd); b.addEventListener('chargingchange',upd);
+  });
+}
+window.addEventListener('online',()=>$id('netState').textContent='Online');
+window.addEventListener('offline',()=>$id('netState').textContent='Offline');
+$id('netState').textContent=navigator.onLine?'Online':'Offline';
+
+/* ============ MODE SWITCH ============ */
+function setMode(m){
+  mode=m;
+  $id('modeHost').classList.toggle('active',m==='host');
+  $id('modeGuest').classList.toggle('active',m==='guest');
+  $id('hostBlock').classList.toggle('hidden',m!=='host');
+  $id('guestBlock').classList.toggle('hidden',m!=='guest');
+}
+// FPS/bitrate autotune runs at load
+window.addEventListener('load',()=>{setMode('host');optimizeStreams();systemDiag()});
+</script>
+</body>
+</html>
